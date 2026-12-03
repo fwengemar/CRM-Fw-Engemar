@@ -83,6 +83,8 @@ function montar(n: Record<string, unknown>, autor: string | null) {
   if (n.tipo === "hora") return { titulo: "⏰ " + titulo, corpo: "A hora marcada chegou." };
   if (n.tipo === "atribuida") return { titulo: "Nova tarefa para você", corpo: titulo };
   if (n.tipo === "resposta") return { titulo: (autor || "Alguém") + " respondeu na tarefa", corpo: titulo + trecho };
+  // no chat o título já vem pronto do banco: "Fulano" ou "Fulano · Nome do grupo"
+  if (n.tipo === "chat") return { titulo, corpo: texto };
   return { titulo: (autor || "Alguém") + " chamou você", corpo: titulo + trecho };
 }
 
@@ -102,7 +104,7 @@ Deno.serve(async (req) => {
 
     const desde = encodeURIComponent(new Date(Date.now() - 2 * 3600 * 1000).toISOString());
     const pendentes = await buscar(
-      "notificacoes?select=id,perfil_id,autor_id,titulo,texto,tarefa_id,contrato_id,tipo" +
+      "notificacoes?select=id,perfil_id,autor_id,titulo,texto,tarefa_id,contrato_id,conversa_id,tipo" +
       "&enviada_em=is.null" +
       "&so_sino=eq.false" +            // mudança em tarefa fica só no sino do CRM
       "&criado_em=gt." + desde +
@@ -129,8 +131,11 @@ Deno.serve(async (req) => {
           titulo,
           corpo,
           // a mesma etiqueta do aviso que a aba aberta mostra: não duplica na tela
-          tag: "fwcrm-" + (n.tarefa_id ?? n.id),
-          url: n.tarefa_id ? "/?tarefa=" + n.tarefa_id : n.contrato_id ? "/?contrato=" + n.contrato_id : "/",
+          // uma etiqueta por conversa/tarefa: a próxima mensagem substitui a anterior
+          tag: "fwcrm-" + (n.conversa_id ?? n.tarefa_id ?? n.id),
+          url: n.conversa_id ? "/?conversa=" + n.conversa_id
+             : n.tarefa_id ? "/?tarefa=" + n.tarefa_id
+             : n.contrato_id ? "/?contrato=" + n.contrato_id : "/",
         }, VAPID);
         if (r.ok) enviados++;
         else { falhas.push(r.status); if (r.morta) mortas.push(String(i.endpoint)); }

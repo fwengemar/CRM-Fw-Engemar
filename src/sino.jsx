@@ -20,7 +20,9 @@ export function Sino({ user, perfis, onAbrirTarefa, onAbrirContrato }) {
   const primeiraCarga = useRef(true)
 
   const carregar = useCallback(async () => {
+    // so_push é a mensagem de chat: o lugar dela é o contador da conversa
     const { data } = await supabase.from('notificacoes').select('*')
+      .eq('so_push', false)
       .order('criado_em', { ascending: false }).limit(30)
     setItens(data || [])
   }, [])

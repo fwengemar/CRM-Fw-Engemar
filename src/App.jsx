@@ -3,6 +3,7 @@ import { supabase, CONCLUIDA, diasAte, pedirNotaConclusao, podeEditar, ehAdmin, 
 import { DIAS_SESSAO, manterConectado, definirManterConectado, marcarUso, sessaoVencida, abaNova, limparUso } from './lib'
 import { AvisosCelular } from './avisos-celular'
 import { registrarSW } from './push'
+import { Chat, useConversas } from './chat'
 import { Avatar, Botao, inputCls } from './ui'
 import { Tabela, Kanban, Timeline, Dashboard } from './views'
 import { MinhasTarefas, QuadroTarefas, Calendario, PainelTarefas } from './tarefas'
@@ -99,6 +100,7 @@ function MenuPerfil({ aberto, onAlternar, meuPerfil, user, admin, editor, tema, 
 const NAV = [
   ['Contratos', [['tabela', 'Tabela', '▤'], ['kanban', 'Quadro', '▦'], ['timeline', 'Timeline', '▭'], ['dashboard', 'Dashboard', '◫']]],
   ['Tarefas', [['minhas', 'Minhas tarefas', '☑'], ['quadro', 'Quadro de tarefas', '▦'], ['calendario', 'Calendário', '▤'], ['painel', 'Painel de tarefas', '◫']]],
+  ['Conversas', [['chat', 'Chat da equipe', '💬']]],
   ['Sistema', [['lixeira', 'Lixeira', '🗑'], ['campos', 'Campos', '⚙'], ['acessos', 'Acessos', '👤']]],
 ]
 const VISOES_TAREFA = ['minhas', 'quadro', 'calendario', 'painel']
@@ -231,14 +233,19 @@ export default function App() {
   // o aviso no celular precisa do service worker registrado desde o inicio
   useEffect(() => { registrarSW() }, [])
 
+  const { conversas, naoLidas: chatNaoLidas, recarregar: recarregarChat } = useConversas(sessao?.user)
+  const [conversaDoAviso, setConversaDoAviso] = useState(null)
+
   // tocar no aviso abre /?tarefa=<id>: aqui a tarefa vai para a tela
   useEffect(() => {
     if (!tarefas.length && !contratos.length) return
     const p = new URLSearchParams(window.location.search)
     const t = p.get('tarefa')
     const c = p.get('contrato')
-    if (!t && !c) return
-    if (t) setTarefaAberta({ id: t })
+    const conv = p.get('conversa')
+    if (!t && !c && !conv) return
+    if (conv) { setVisao('chat'); setConversaDoAviso(conv) }
+    else if (t) setTarefaAberta({ id: t })
     else setAberto({ id: c })
     window.history.replaceState({}, '', window.location.pathname)
   }, [tarefas.length, contratos.length])
@@ -376,6 +383,9 @@ export default function App() {
                     <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full text-white"
                       style={{ background: minhasAtrasadas ? '#e2445c' : '#7b68ee' }}>{minhasAbertas.length}</span>
                   )}
+                  {k === 'chat' && chatNaoLidas > 0 && (
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full text-white bg-[#e2445c]">{chatNaoLidas}</span>
+                  )}
                 </button>
               ))}
             </div>
@@ -394,9 +404,15 @@ export default function App() {
           {/* no celular: titulo, sino e avatar numa linha; busca e botoes embaixo */}
           <div className="flex items-center gap-2 md:gap-3 flex-wrap">
             <div className="flex-1 min-w-0 md:min-w-[180px]">
-              <h1 className="text-lg font-extrabold text-slate-800">{ehTarefa ? 'Tarefas' : 'Gestão de Contratos'}</h1>
+              <h1 className="text-lg font-extrabold text-slate-800">
+                {visao === 'chat' ? 'Chat da equipe' : ehTarefa ? 'Tarefas' : 'Gestão de Contratos'}
+              </h1>
               <p className="text-[12px] text-slate-400">
-                {ehTarefa
+                {visao === 'chat'
+                  ? (chatNaoLidas > 0
+                      ? `${chatNaoLidas} ${chatNaoLidas === 1 ? 'mensagem nova' : 'mensagens novas'}`
+                      : 'tudo lido')
+                  : ehTarefa
                   ? `${tarefas.filter((t) => !CONCLUIDA(t)).length} tarefas em aberto · ${minhasAbertas.length} com você`
                   : `${contratos.length} contratos · atualizado em tempo real`}
               </p>
@@ -408,6 +424,7 @@ export default function App() {
                 meuPerfil={meuPerfil} user={user} admin={admin} editor={editor}
                 tema={tema} setTema={setTema} onSair={sair} />
             </div>
+            {visao !== 'chat' && (
             <div className="flex items-center gap-1 w-full md:w-auto">
               <input value={busca} onChange={(e) => setBusca(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && busca.trim().length >= 2) setBuscaGlobal(true) }}
@@ -417,25 +434,33 @@ export default function App() {
               <button onClick={() => setBuscaGlobal(true)} title="Procurar em contratos, tarefas e comentários"
                 className="rounded-lg border border-slate-200 px-2.5 py-2 text-[13px] text-slate-500 hover:bg-slate-50">tudo</button>
             </div>
+            )}
+            {visao !== 'chat' && (
             <select value={filtroResp} onChange={(e) => setFiltroResp(e.target.value)}
               className="rounded-lg border border-slate-200 px-2 md:px-3 py-2 text-[13px] max-w-[46%] md:max-w-none outline-none focus:border-[#0073ea]">
               <option value="">Todos responsáveis</option>
               {perfis.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
             </select>
-            <Botao variante="neutro" onClick={exportar} className="hidden sm:block">Exportar</Botao>
-            {editor && (ehTarefa
+            )}
+            {visao !== 'chat' && <Botao variante="neutro" onClick={exportar} className="hidden sm:block">Exportar</Botao>}
+            {visao !== 'chat' && editor && (ehTarefa
               ? <Botao onClick={() => setTarefaAberta({})}>+ Nova tarefa</Botao>
               : <Botao onClick={() => setAberto({})}>+ Novo contrato</Botao>)}
           </div>
           <div className="flex gap-1 mt-3 md:hidden overflow-x-auto">
             {NAV.flatMap(([, itens]) => itens).map(([k, label]) => (
               <button key={k} onClick={() => setVisao(k)}
-                className={'px-3 py-1.5 rounded-lg text-[13px] whitespace-nowrap ' + (visao === k ? 'bg-slate-100 font-semibold text-slate-800' : 'text-slate-500')}>{label}</button>
+                className={'px-3 py-1.5 rounded-lg text-[13px] whitespace-nowrap flex items-center gap-1.5 ' + (visao === k ? 'bg-slate-100 font-semibold text-slate-800' : 'text-slate-500')}>
+                {label}
+                {k === 'chat' && chatNaoLidas > 0 && (
+                  <span className="text-[10px] font-bold px-1.5 rounded-full text-white bg-[#e2445c]">{chatNaoLidas}</span>
+                )}
+              </button>
             ))}
           </div>
         </header>
 
-        {!['lixeira', 'campos', 'acessos'].includes(visao) && (
+        {!['lixeira', 'campos', 'acessos', 'chat'].includes(visao) && (
           <BarraFiltros ehTarefa={ehTarefa} filtros={filtros} setFiltros={setFiltros}
             agrupamento={agrupamento} setAgrupamento={setAgrupamento}
             visoes={visoes} user={user} telaAtual={visao}
@@ -445,7 +470,7 @@ export default function App() {
 
         <Avisos tarefas={tarefas} contratos={contratos} user={user} onAbrir={setTarefaAberta} onPatch={patchTarefa} />
 
-        <main className="flex-1 overflow-auto">
+        <main className={'flex-1 min-h-0 ' + (visao === 'chat' ? 'overflow-hidden' : 'overflow-auto')}>
           {visao === 'tabela' && <Tabela {...propsContrato} />}
           {visao === 'kanban' && <Kanban {...propsContrato} />}
           {visao === 'timeline' && <Timeline contratos={contratosFiltrados} onAbrir={setAberto} />}
@@ -453,6 +478,10 @@ export default function App() {
           {visao === 'minhas' && <MinhasTarefas {...propsTarefa} />}
           {visao === 'painel' && <PainelTarefas tarefas={tarefasFiltradas} perfis={perfis} contratos={contratos} onAbrir={setTarefaAberta} />}
           {visao === 'quadro' && <QuadroTarefas {...propsTarefa} />}
+          {visao === 'chat' && (
+            <Chat user={user} perfis={perfis} conversas={conversas} onRecarregar={recarregarChat}
+              abrirConversa={conversaDoAviso} onAbriu={() => setConversaDoAviso(null)} />
+          )}
           {visao === 'lixeira' && <Lixeira perfis={perfis} meuPerfil={meuPerfil} onMudou={carregar} />}
           {visao === 'campos' && <Campos campos={campos} meuPerfil={meuPerfil} onMudou={carregar} />}
           {visao === 'acessos' && <Acessos perfis={perfis} meuPerfil={meuPerfil} user={user} onMudou={carregar} />}
